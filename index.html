@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<!-- Light/dark before first paint: the saved choice, or on the first visit the OS setting, which is then saved (same key as src/ui/theme.ts). -->
+<script>(function(){var k="squig-similar.theme",t;try{t=localStorage.getItem(k)}catch(e){}if(t!=="light"&&t!=="dark"){t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";try{localStorage.setItem(k,t)}catch(e){}}document.documentElement.dataset.theme=t})()</script>
+<title data-i18n="meta.title">FR 유사도 측정</title>
+<meta name="description" data-i18n-attr="content:meta.description" content="squiglink 측정 데이터로 기준 모델과 FR이 비슷한 이어폰·헤드폰을 찾습니다. 서버 없이 브라우저에서 바로 계산합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="appbar">
+  <div class="topbar">
+    <a class="brand" href="./" id="home" data-i18n="meta.title">FR 유사도 측정</a>
+    <div class="prefs">
+      <div class="seg iconseg" id="theme" role="group" aria-label="테마" data-i18n-attr="aria-label:appbar.theme">
+        <button type="button" data-theme-choice="light" aria-pressed="false" data-i18n-attr="aria-label:theme.light;title:theme.light"><span class="ic" data-icon="sun"></span></button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" data-i18n-attr="aria-label:theme.dark;title:theme.dark"><span class="ic" data-icon="moon"></span></button>
+      </div>
+      <div class="langmenu">
+        <span class="sr" id="lang-lbl" data-i18n="appbar.language">언어</span>
+        <button type="button" class="langbtn" id="lang-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="lang-list" aria-labelledby="lang-lbl lang-cur" data-i18n-attr="title:appbar.language"><span class="ic" data-icon="globe"></span><span class="cur" id="lang-cur"></span><span class="ic chev" data-icon="chevronDown"></span></button>
+        <ul class="langlist" id="lang-list" role="listbox" tabindex="-1" aria-labelledby="lang-lbl"></ul>
+      </div>
+    </div>
+  </div>
+  <!-- step progress: one bar split into five segments, each step labelled under its segment -->
+  <nav class="progress">
+    <div class="ptrack" aria-hidden="true"><i id="topprog"></i></div>
+    <ol class="stepper" id="stepper" aria-label="진행 단계" data-i18n-attr="aria-label:steps.label">
+      <li data-step="search"><span class="sb"><span class="n">1</span><span class="ic ok" data-icon="check"></span></span><span class="sl" data-i18n="steps.search">모델 선택</span></li>
+      <li data-step="dbs"><span class="sb"><span class="n">2</span><span class="ic ok" data-icon="check"></span></span><span class="sl" data-i18n="steps.dbs">DB 선택</span></li>
+      <li data-step="download"><span class="sb"><span class="n">3</span><span class="ic ok" data-icon="check"></span></span><span class="sl" data-i18n="steps.download">데이터 받기</span></li>
+      <li data-step="analyze"><span class="sb"><span class="n">4</span><span class="ic ok" data-icon="check"></span></span><span class="sl" data-i18n="steps.analyze">비교 분석</span></li>
+      <li data-step="results"><span class="sb"><span class="n">5</span><span class="ic ok" data-icon="check"></span></span><span class="sl" data-i18n="steps.results">결과</span></li>
+    </ol>
+  </nav>
+</header>
+
+<main id="stages">
+  <!-- 1. search -->
+  <section class="stage stage-search" data-stage="search">
+    <div class="center narrow">
+      <h1 data-i18n="search.heading">FR이 비슷한 모델 찾기</h1>
+      <div class="searchbox">
+        <span class="ic" data-icon="search"></span>
+        <label for="q" class="sr" data-i18n="search.label">기준 모델 검색</label>
+        <input id="q" type="search" data-i18n-attr="placeholder:search.placeholder" placeholder="모델명 입력 (예: AR9000, HD 600, Blessing 3)" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" disabled>
+        <ul id="hits" class="hits" role="listbox" aria-label="검색 결과" data-i18n-attr="aria-label:search.resultsLabel" hidden></ul>
+      </div>
+      <div class="chips" id="type-filter" role="group" aria-label="DB 종류" data-i18n-attr="aria-label:search.typesLabel"></div>
+      <div id="catalog-status" class="status" role="status"></div>
+    </div>
+  </section>
+
+  <!-- 2. DB selection -->
+  <section class="stage" data-stage="dbs" hidden>
+    <div class="center medium">
+      <button type="button" class="back" data-go="search"><span class="ic" data-icon="arrowLeft"></span><span data-i18n="dbs.back">다른 모델 찾기</span></button>
+      <h2 id="dbs-title"></h2>
+      <p class="hint" id="dbs-hint"></p>
+      <ul class="dblist" id="dblist"></ul>
+      <div class="actions sticky">
+        <span class="hint" id="run-hint"></span>
+        <button id="run" class="primary" type="button"><span data-i18n="dbs.run">비교 시작</span><span class="ic" data-icon="arrowRight"></span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. download -->
+  <section class="stage" data-stage="download" hidden>
+    <div class="center medium">
+      <h2 data-i18n="download.title">측정 데이터 받는 중</h2>
+      <p class="hint" data-i18n="download.hint">캐시에 없는 파일만 받아옵니다. 한 번 받은 데이터는 브라우저에 저장돼 다음엔 훨씬 빨리 열립니다.</p>
+      <div class="gauge" id="dl-gauge"><span class="pct">0%</span><span class="track"><i></i></span><span class="sub"></span></div>
+      <div id="dl-rows" class="rows"></div>
+      <div class="actions"><button id="cancel" type="button"><span class="ic" data-icon="x"></span><span data-i18n="download.cancel">취소</span></button></div>
+    </div>
+  </section>
+
+  <!-- 4. analysis -->
+  <section class="stage" data-stage="analyze" hidden>
+    <div class="center medium">
+      <h2 data-i18n="analyze.title">FR 비교 중</h2>
+      <p class="hint" data-i18n="analyze.hint">기준 모델과 dB 차이, 그래프 형태 상관계수(r)를 계산하고 있습니다.</p>
+      <div class="gauge" id="an-gauge"><span class="pct">0%</span><span class="track"><i></i></span><span class="sub"></span></div>
+      <div id="an-rows" class="rows"></div>
+    </div>
+  </section>
+
+  <!-- 5. results -->
+  <section class="stage stage-results" data-stage="results" hidden>
+    <div class="wide">
+      <div class="resnav">
+        <button type="button" class="back" data-go="dbs"><span class="ic" data-icon="arrowLeft"></span><span data-i18n="results.backDbs">DB 다시 선택</span></button>
+        <button type="button" class="back" data-go="search"><span class="ic" data-icon="search"></span><span data-i18n="results.newTarget">다른 모델 찾기</span></button>
+      </div>
+      <div class="reshead">
+        <h2 id="res-title"></h2>
+        <div class="tabs" role="tablist" id="tabs">
+          <button role="tab" data-view="combined" aria-selected="true"><span class="ic" data-icon="layers"></span><span data-i18n="results.tabs.combined">종합</span></button>
+          <button role="tab" data-view="db" aria-selected="false"><span class="ic" data-icon="bars"></span><span data-i18n="results.tabs.db">대역별 dB</span></button>
+          <button role="tab" data-view="shape" aria-selected="false"><span class="ic" data-icon="wave"></span><span data-i18n="results.tabs.shape">FR 형태</span></button>
+        </div>
+      </div>
+      <div class="controls">
+        <label><span data-i18n="results.weight">점수 비중</span>
+          <span class="weight"><span data-i18n="results.weightDb">dB</span><input id="weight" type="range" min="0" max="100" step="5" value="50"><span data-i18n="results.weightShape">형태</span></span>
+          <output id="weight-out">50 : 50</output>
+        </label>
+        <label><span data-i18n="results.topN">표시 개수</span>
+          <select id="topn"><option>10</option><option>20</option><option>30</option><option>50</option></select>
+        </label>
+        <label><span data-i18n="results.range">비교 대역</span>
+          <select id="range"><option value="10000">20Hz~10kHz</option><option value="20000">20Hz~20kHz</option></select>
+        </label>
+        <button id="png" class="primary" type="button"><span class="ic" data-icon="share"></span><span id="png-label" data-i18n="results.png">전체 공유하기</span></button>
+      </div>
+      <p class="hint" id="view-note"></p>
+      <div id="results"></div>
+    </div>
+  </section>
+</main>
+
+<!-- PNG preview: shows the rendered image, then copy or save -->
+<dialog id="png-dialog" class="pngdlg" aria-labelledby="png-dlg-title">
+  <div class="dlghead">
+    <div>
+      <h2 id="png-dlg-title" data-i18n="png.dialog.title">PNG 미리보기</h2>
+      <p class="hint" id="png-dlg-meta"></p>
+    </div>
+    <div class="seg" id="png-theme" role="group" aria-label="이미지 테마" data-i18n-attr="aria-label:png.dialog.theme">
+      <button type="button" data-png-theme="light" aria-pressed="true"><span class="ic" data-icon="sun"></span><span data-i18n="theme.light">라이트</span></button>
+      <button type="button" data-png-theme="dark" aria-pressed="false"><span class="ic" data-icon="moon"></span><span data-i18n="theme.dark">다크</span></button>
+    </div>
+    <button type="button" class="close" id="png-close" aria-label="닫기" data-i18n-attr="aria-label:png.dialog.close;title:png.dialog.close"><span class="ic" data-icon="x"></span></button>
+  </div>
+  <div class="dlgbody"><img id="png-img" alt=""></div>
+  <div class="dlgfoot">
+    <span class="hint" id="png-msg" role="status"></span>
+    <button type="button" id="png-copy"><span class="ic" data-icon="copy"></span><span data-i18n="png.dialog.copy">복사</span></button>
+    <button type="button" id="png-save" class="primary"><span class="ic" data-icon="download"></span><span data-i18n="png.dialog.save">저장</span></button>
+  </div>
+</dialog>
+
+<footer class="foot">
+  <details>
+    <summary title="계산 방식 펼치기" data-i18n-attr="title:footer.methodHint"><span class="qmark" aria-hidden="true">?</span><span data-i18n="footer.methodTitle">계산 방식</span><span class="chev" aria-hidden="true"></span></summary>
+    <ul>
+      <li data-i18n-html="footer.method.smoothing">각 모델의 L/R 채널과 반복 측정값을 dB 기준으로 평균한 뒤, 1/48옥타브 간격으로 보간하고 5점 이동 평균(약 1/10옥타브)으로 다듬습니다.</li>
+      <li data-i18n-html="footer.method.dbDiff"><b>dB 차이</b>: 비교 대역의 평균 음량을 맞춘 뒤 남는 편차의 RMS 값입니다. 낮을수록 비슷합니다.</li>
+      <li data-i18n-html="footer.method.octave"><b>옥타브별 차이</b>: 같은 음량 기준에서 각 옥타브의 평균 편차(비교 모델 − 기준)입니다. +면 기준보다 크고, −면 작습니다.</li>
+      <li data-i18n-html="footer.method.r"><b>r</b>: 두 곡선의 피어슨 상관계수입니다. 전체 음량이나 굴곡 폭은 빼고 그래프 모양만 비교합니다.</li>
+      <li data-i18n-html="footer.method.score"><b>종합 점수</b>: 같은 DB 안에서 dB 순위 백분위와 r 순위 백분위를 설정한 비중대로 합산한 값입니다 (두 기준 모두 1위면 100점).</li>
+      <li data-i18n-html="footer.method.variants">패드·필터 등 변형이 여러 개인 모델은 각 기준에서 가장 가까운 측정값 하나를 고릅니다. 위치별 측정은 Average만 쓰며, 파일명에 EQ가 들어간 항목은 뺍니다.</li>
+      <li data-i18n-html="footer.method.perDb">DB마다 측정 장비(커플러)가 다르므로, 점수와 순위는 같은 DB 안에서만 비교하세요.</li>
+    </ul>
+  </details>
+  <div class="cachebar">
+    <span id="cache-info"></span>
+    <button id="refresh" type="button"><span class="ic" data-icon="refresh"></span><span data-i18n="footer.refresh">DB 목록 새로고침</span></button>
+    <button id="clear" type="button"><span class="ic" data-icon="trash"></span><span data-i18n="footer.clear">캐시 비우기</span></button>
+  </div>
+</footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
