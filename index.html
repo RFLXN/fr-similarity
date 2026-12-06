@@ -102,22 +102,23 @@
       <div class="reshead">
         <h2 id="res-title"></h2>
         <div class="tabs" role="tablist" id="tabs">
-          <button role="tab" data-view="combined" aria-selected="true"><span class="ic" data-icon="layers"></span><span data-i18n="results.tabs.combined">종합</span></button>
-          <button role="tab" data-view="db" aria-selected="false"><span class="ic" data-icon="bars"></span><span data-i18n="results.tabs.db">대역별 dB</span></button>
-          <button role="tab" data-view="shape" aria-selected="false"><span class="ic" data-icon="wave"></span><span data-i18n="results.tabs.shape">FR 형태</span></button>
+          <button role="tab" data-view="error" aria-selected="true"><span class="ic" data-icon="target"></span><span data-i18n="results.tabs.error">오차 점수</span></button>
+          <button role="tab" data-view="shape" aria-selected="false"><span class="ic" data-icon="wave"></span><span data-i18n="results.tabs.shape">형태 점수</span></button>
+          <button role="tab" data-view="bands" aria-selected="false"><span class="ic" data-icon="bars"></span><span data-i18n="results.tabs.bands">대역별 오차</span></button>
         </div>
       </div>
       <div class="controls">
-        <label><span data-i18n="results.weight">점수 비중</span>
-          <span class="weight"><span data-i18n="results.weightDb">dB</span><input id="weight" type="range" min="0" max="100" step="5" value="50"><span data-i18n="results.weightShape">형태</span></span>
-          <output id="weight-out">50 : 50</output>
-        </label>
         <label><span data-i18n="results.topN">표시 개수</span>
           <select id="topn"><option>10</option><option>20</option><option>30</option><option>50</option></select>
         </label>
-        <label><span data-i18n="results.range">비교 대역</span>
-          <select id="range"><option value="10000">20Hz~10kHz</option><option value="20000">20Hz~20kHz</option></select>
-        </label>
+        <div class="ctl rangectl" role="group" aria-labelledby="range-label">
+          <span class="ctlhead"><span id="range-label" data-i18n="results.range">비교 대역</span><output id="range-out" aria-live="polite">20Hz ~ 20kHz</output></span>
+          <div class="dual">
+            <span class="rtrack"><i id="range-fill"></i></span>
+            <input id="range-lo" type="range" min="0" max="30" step="1" value="0" aria-label="최소 주파수" data-i18n-attr="aria-label:results.rangeLo">
+            <input id="range-hi" type="range" min="0" max="30" step="1" value="30" aria-label="최대 주파수" data-i18n-attr="aria-label:results.rangeHi">
+          </div>
+        </div>
         <button id="png" class="primary" type="button"><span class="ic" data-icon="share"></span><span id="png-label" data-i18n="results.png">전체 공유하기</span></button>
       </div>
       <p class="hint" id="view-note"></p>
@@ -152,12 +153,12 @@
     <summary title="계산 방식 펼치기" data-i18n-attr="title:footer.methodHint"><span class="qmark" aria-hidden="true">?</span><span data-i18n="footer.methodTitle">계산 방식</span><span class="chev" aria-hidden="true"></span></summary>
     <ul>
       <li data-i18n-html="footer.method.smoothing">각 모델의 L/R 채널과 반복 측정값을 dB 기준으로 평균한 뒤, 1/48옥타브 간격으로 보간하고 5점 이동 평균(약 1/10옥타브)으로 다듬습니다.</li>
-      <li data-i18n-html="footer.method.dbDiff"><b>dB 차이</b>: 비교 대역의 평균 음량을 맞춘 뒤 남는 편차의 RMS 값입니다. 낮을수록 비슷합니다.</li>
-      <li data-i18n-html="footer.method.octave"><b>옥타브별 차이</b>: 같은 음량 기준에서 각 옥타브의 평균 편차(비교 모델 − 기준)입니다. +면 기준보다 크고, −면 작습니다.</li>
-      <li data-i18n-html="footer.method.r"><b>r</b>: 두 곡선의 피어슨 상관계수입니다. 전체 음량이나 굴곡 폭은 빼고 그래프 모양만 비교합니다.</li>
-      <li data-i18n-html="footer.method.score"><b>종합 점수</b>: 같은 DB 안에서 dB 순위 백분위와 r 순위 백분위를 설정한 비중대로 합산한 값입니다 (두 기준 모두 1위면 100점).</li>
-      <li data-i18n-html="footer.method.variants">패드·필터 등 변형이 여러 개인 모델은 각 기준에서 가장 가까운 측정값 하나를 고릅니다. 위치별 측정은 Average만 쓰며, 파일명에 EQ가 들어간 항목은 뺍니다.</li>
-      <li data-i18n-html="footer.method.perDb">DB마다 측정 장비(커플러)가 다르므로, 점수와 순위는 같은 DB 안에서만 비교하세요.</li>
+      <li data-i18n-html="footer.method.error"><b>오차 점수</b>: 비교 대역의 평균 음량을 맞춘 뒤 남는 편차로 dB 오차를 구합니다. 전체 RMS 오차를 70%, 가장 크게 벌어진 상위 10% 구간의 편차를 30% 반영하고, 측정 편차가 큰 30Hz 미만과 8kHz 초과 구간은 절반만 반영합니다. 오차 0dB는 100점, 1dB는 약 90점, 2dB는 약 69점, 3dB는 50점입니다.</li>
+      <li data-i18n-html="footer.method.shape"><b>형태 점수</b>: 두 곡선의 피어슨 상관계수(r)로 매깁니다. 전체 음량이나 굴곡 폭은 빼고 그래프 모양만 비교합니다. r이 1이면 100점, 0.9면 약 83점, 0.8이면 약 71점, 0.5면 50점입니다.</li>
+      <li data-i18n-html="footer.method.octave"><b>대역별 오차</b>: 같은 음량 기준에서 각 옥타브의 평균 편차(비교 모델 − 기준)입니다. +면 기준보다 크고, −면 작습니다.</li>
+      <li data-i18n-html="footer.method.absolute"><b>점수 해석</b>: 두 점수 모두 다른 모델과 견준 순위가 아니라 곡선 차이만으로 정한 절대 점수이며, 일치율(%)이 아닙니다. 같은 모델을 다시 측정해도 1dB 안팎의 차이가 나므로, 85점 이상이면 측정 오차 수준으로 봐도 됩니다. 등급은 85점 이상 '거의 같음', 70점 이상 '매우 비슷', 50점 이상 '비슷', 그 미만 '차이 큼'입니다.</li>
+      <li data-i18n-html="footer.method.variants">패드·필터 등 변형이 여러 개인 모델은 각 점수에서 가장 가까운 측정값 하나를 고릅니다. 위치별 측정은 Average만 쓰며, 파일명에 EQ가 들어간 항목은 뺍니다.</li>
+      <li data-i18n-html="footer.method.perDb">DB마다 측정 장비(커플러)가 다르므로, 점수와 순위는 같은 DB 안에서만 비교하세요. 같은 DB는 보통 같은 장비로 측정하지만, 가끔 다른 장비로 측정한 항목이 섞여 있기도 합니다. 모델명이나 파일명에 장비 이름(예: 5128, 711 coupler)이 따로 적혀 있다면 주의해서 보세요.</li>
     </ul>
   </details>
   <div class="cachebar">

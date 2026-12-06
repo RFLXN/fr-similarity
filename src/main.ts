@@ -6,6 +6,7 @@ import { AppError } from "./core/errors";
 import { AbortError } from "./core/net";
 import { DEFAULT_SETTINGS, DbResult, Settings, analyzeDownloaded, candidatesFor, downloadDb, filesFor, rerank } from "./core/pipeline";
 import { renderPng } from "./ui/exportPng";
+import { initRangeSlider } from "./ui/rangeSlider";
 import { applyDom, detectLocale, onLocaleChange, setLocale, t } from "./i18n";
 import { hydrateIcons } from "./ui/icons";
 import { initLangMenu } from "./ui/langMenu";
@@ -29,8 +30,8 @@ hydrateIcons();
     dbsTitle: $("dbs-title"), dbsHint: $("dbs-hint"), dblist: $("dblist"), run: $<HTMLButtonElement>("run"), runHint: $("run-hint"),
     dlGauge: $("dl-gauge"), dlRows: $("dl-rows"), cancel: $<HTMLButtonElement>("cancel"),
     anGauge: $("an-gauge"), anRows: $("an-rows"),
-    resTitle: $("res-title"), tabs: $("tabs"), weight: $<HTMLInputElement>("weight"), weightOut: $("weight-out"),
-    topn: $<HTMLSelectElement>("topn"), range: $<HTMLSelectElement>("range"), png: $<HTMLButtonElement>("png"), pngLabel: $("png-label"),
+    resTitle: $("res-title"), tabs: $("tabs"),
+    topn: $<HTMLSelectElement>("topn"), png: $<HTMLButtonElement>("png"), pngLabel: $("png-label"),
     note: $("view-note"), results: $("results"), cacheInfo: $("cache-info"), refresh: $<HTMLButtonElement>("refresh"), clear: $<HTMLButtonElement>("clear"),
     theme: $("theme"),
   };
@@ -48,7 +49,7 @@ hydrateIcons();
     hit: null as SearchHit | null,
     rows: [] as DbRow[],
     results: [] as DbResult[],
-    view: "combined" as View,
+    view: "error" as View,
     settings: { ...DEFAULT_SETTINGS } as Settings,
     abort: null as AbortController | null,
   };
@@ -416,7 +417,7 @@ hydrateIcons();
 
   function renderResults() {
     el.resTitle.textContent = t("results.title", { label: label() });
-    el.note.textContent = viewNote(state.view, state.settings);
+    el.note.textContent = viewNote(state.view);
     el.results.innerHTML = state.results.map((r, i) => renderDb(r, state.view, state.settings.range, state.settings.topN, label(), i)).join("");
     el.png.disabled = !state.results.some((r) => r.rankings);
   }
@@ -431,14 +432,8 @@ hydrateIcons();
     for (const x of el.tabs.querySelectorAll("button")) x.setAttribute("aria-selected", String(x === b));
     renderResults();
   });
-  el.weight.addEventListener("input", () => {
-    const w = Number(el.weight.value);
-    el.weightOut.textContent = `${w} : ${100 - w}`;
-    state.settings.weightDb = w / 100;
-  });
-  el.weight.addEventListener("change", applySettings);
   el.topn.addEventListener("change", () => { state.settings.topN = Number(el.topn.value); renderResults(); });
-  el.range.addEventListener("change", () => { state.settings.range = { lo: 20, hi: Number(el.range.value) }; applySettings(); });
+  initRangeSlider(state.settings.range, (range) => { state.settings.range = range; applySettings(); });
 
   // ------------------------------------------------------------ 6. PNG
 
@@ -479,7 +474,7 @@ hydrateIcons();
   let pngScope: number | null = null;
   const pngResults = () => (pngScope === null ? state.results : [state.results[pngScope]]);
   const buildPng = (theme: Theme) =>
-    renderPng(pngResults(), state.view, state.settings.range, state.settings.topN, state.settings.weightDb, label(), theme);
+    renderPng(pngResults(), state.view, state.settings.range, state.settings.topN, label(), theme);
   const pngName = () => {
     const slug = label().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "");
     const db = pngScope === null ? "" : "_" + state.results[pngScope].target.db.site.replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "");

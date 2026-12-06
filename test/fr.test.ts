@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { comparableFiles, displayName, parsePhoneBook, parseSites, sameBrand, search, shareUrl } from "../src/core/catalog";
-import { GRID, buildCurve, compare, octaveEdges, pearson, rank } from "../src/core/fr";
+import { GRID, buildCurve, compare, errorScore, grade, octaveEdges, pearson, rank, shapeScore } from "../src/core/fr";
 import { loadAdenFixture } from "./fixtures";
 
 const flat = (db = 0) => Float32Array.from(GRID.map(() => db));
@@ -38,7 +38,24 @@ describe("fr math", () => {
     expect(pearson([1, 1, 1], [1, 2, 3])).toBe(0);
   });
 
-  it("ranks with consistent rank numbers", () => {
+  it("maps errors and correlations onto absolute scores", () => {
+    expect(errorScore(0)).toBe(100);
+    expect(errorScore(1)).toBeCloseTo(90, 5);
+    expect(errorScore(3)).toBeCloseTo(50, 5);
+    expect(shapeScore(1)).toBe(100);
+    expect(shapeScore(0.5)).toBeCloseTo(50, 5);
+    expect(shapeScore(0.8)).toBeCloseTo(71.43, 2);
+    expect([grade(85), grade(84.4), grade(69.6), grade(50), grade(49.4)]).toEqual(["same", "close", "close", "similar", "different"]);
+  });
+
+  it("weights the extremes at half", () => {
+    // the same 3 dB step costs less error below 30 Hz than in the midrange
+    const low = compare(flat(), Float32Array.from(GRID.map((f) => (f < 25 ? 3 : 0))), { lo: 20, hi: 10000 });
+    const mid = compare(flat(), Float32Array.from(GRID.map((f) => (f > 1000 && f < 1250 ? 3 : 0))), { lo: 20, hi: 10000 });
+    expect(low.total).toBeLessThan(mid.total);
+  });
+
+  it("ranks error and shape separately, with consistent rank numbers", () => {
     const ref = Float32Array.from(GRID.map((f) => 3 * Math.sin(Math.log(f))));
     const near = Float32Array.from(ref, (v, i) => v + 0.2 * Math.cos(i));
     const scaled = Float32Array.from(ref, (v) => 2.5 * v);
@@ -48,13 +65,15 @@ describe("fr math", () => {
       { name: "scaled", variants: [{ file: "scaled", curve: scaled }] },
       { name: "far", variants: [{ file: "far", curve: far }] },
     ], { lo: 20, hi: 10000 });
-    expect(r.db[0].name).toBe("near");
-    expect(r.shape.map((x) => x.name).slice(0, 2).sort()).toEqual(["near", "scaled"]);
-    // "scaled" has r = 1 exactly, so "near" is best on dB only; the tie at 75 is broken by the smaller dB difference
-    expect(r.combined[0].name).toBe("near");
-    expect(r.combined[0].score).toBe(75);
-    expect(r.combined[1].name).toBe("scaled");
-    for (const row of r.db) expect(row.dbRank).toBe(r.db.indexOf(row) + 1);
+    expect(r.error.map((x) => x.name)).toEqual(["near", "far", "scaled"]);
+    expect(r.shape.map((x) => x.name)).toEqual(["scaled", "near", "far"]);
+    // "scaled" has exactly the reference shape but 2.5x the swings: perfect shape, poor error
+    const top = r.shape[0];
+    expect(top.shapeScore).toBeCloseTo(100, 6);
+    expect(grade(top.errorScore)).toBe("different");
+    expect(grade(r.error[0].errorScore)).toBe("same");
+    for (const row of r.error) expect(row.errorRank).toBe(r.error.indexOf(row) + 1);
+    for (const row of r.shape) expect(row.shapeRank).toBe(r.shape.indexOf(row) + 1);
   });
 });
 
@@ -97,14 +116,15 @@ describe("catalog", () => {
 
 // Cross-check against the numbers produced earlier from the downloaded aden DB, when it is available locally.
 describe("aden headphones (fixture of real measurements)", () => {
-  it("reproduces the earlier ranking", () => {
+  it("ranks real measurements", () => {
     const { ref, cands } = loadAdenFixture();
-    const r = rank(ref, cands, { lo: 20, hi: 10000 }, 0.5);
+    const r = rank(ref, cands, { lo: 20, hi: 10000 });
     expect(r.compared).toBe(109);
-    expect(r.db[0].name).toBe("ZMF Caldera Closed");
-    expect(r.db[0].pick.total).toBeCloseTo(1.57, 2);
-    expect(r.shape[0].pick.r).toBeCloseTo(0.822, 3);
-    expect(r.combined[0].name).toBe("DCA Aeon Core");
-    expect(r.combined[0].score).toBeCloseTo(98.6, 1);
+    expect(r.error[0].name).toBe("ZMF Caldera Closed");
+    expect(r.error[0].pick.total).toBeCloseTo(1.52, 2);
+    expect(r.error[0].errorScore).toBeCloseTo(75.2, 1);
+    expect(r.error[1].name).toBe("DCA Aeon Core");
+    expect(r.shape[0].name).toBe("Bose Soundtrue Around Ear");
+    expect(r.shape[0].pick.r).toBeCloseTo(0.826, 3);
   });
 });

@@ -7,8 +7,8 @@ import { Candidate, Range, Rankings, rank, rankAsync } from "./fr";
 
 export interface TargetInDb { db: DbInfo; entry: PhoneEntry; refFile: string }
 
-export interface Settings { range: Range; weightDb: number; topN: number }
-export const DEFAULT_SETTINGS: Settings = { range: { lo: 20, hi: 10000 }, weightDb: 0.5, topN: 10 };
+export interface Settings { range: Range; topN: number }
+export const DEFAULT_SETTINGS: Settings = { range: { lo: 20, hi: 20000 }, topN: 10 };
 
 export interface DbResult {
   target: TargetInDb;
@@ -51,7 +51,7 @@ function candidatesWithCurves(res: DbResult, dbEntries: PhoneEntry[]): Candidate
 export async function analyzeDownloaded(res: DbResult, dbEntries: PhoneEntry[], settings: Settings, onProgress: (done: number, total: number) => void): Promise<DbResult> {
   const ref = res.curves?.get(res.target.refFile);
   if (!ref) return res;
-  const rankings = await rankAsync(ref, candidatesWithCurves(res, dbEntries), settings.range, settings.weightDb, onProgress);
+  const rankings = await rankAsync(ref, candidatesWithCurves(res, dbEntries), settings.range, onProgress);
   return { ...res, rankings };
 }
 
@@ -59,5 +59,5 @@ export async function analyzeDownloaded(res: DbResult, dbEntries: PhoneEntry[], 
 export function rerank(prev: DbResult, dbEntries: PhoneEntry[], settings: Settings): DbResult {
   const ref = prev.curves?.get(prev.target.refFile);
   if (!ref) return prev;
-  return { ...prev, rankings: rank(ref, candidatesWithCurves(prev, dbEntries), settings.range, settings.weightDb) };
+  return { ...prev, rankings: rank(ref, candidatesWithCurves(prev, dbEntries), settings.range) };
 }

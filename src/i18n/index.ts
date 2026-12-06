@@ -14,7 +14,7 @@ type Leaf = string | Plural;
 type Widen<T> = { [K in keyof T]: T[K] extends string ? Leaf : Widen<T[K]> };
 export type Messages = Widen<typeof ko>;
 
-/** Dot paths to every leaf, e.g. "results.tabs.combined". */
+/** Dot paths to every leaf, e.g. "results.tabs.error". */
 type Paths<T, P extends string = ""> = {
   [K in keyof T & string]: T[K] extends string ? `${P}${K}` : Paths<T[K], `${P}${K}.`>;
 }[keyof T & string];

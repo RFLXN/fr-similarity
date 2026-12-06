@@ -1,12 +1,13 @@
 // HTML rendering of the result tables. All values pass through esc() before joining markup.
 
 import { DbInfo, shareUrl } from "../core/catalog";
-import { Range, RankedRow, levelCurve, octaveEdges, shapeCurve } from "../core/fr";
+import { Range, RankedRow, grade, levelCurve, octaveEdges, shapeCurve } from "../core/fr";
 import { DbResult } from "../core/pipeline";
 import { t } from "../i18n";
 import { ic } from "./icons";
+import { fmtHz } from "./rangeSlider";
 
-export type View = "combined" | "db" | "shape";
+export type View = "error" | "shape" | "bands";
 
 export const esc = (s: unknown) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -20,11 +21,13 @@ export const heat = (v: number) => Math.min(Math.abs(v) / 4, 1);
 
 const xOf = (f: number, range: Range) => Math.log(f / range.lo) / Math.log(range.hi / range.lo);
 
+/** Decade grid lines inside the range. */
+export const gridFreqs = (range: Range) => [100, 1000, 10000].filter((f) => f > range.lo * 1.2 && f < range.hi / 1.2);
+
 export function axisLabels(range: Range): [number, string][] {
-  const ticks: [number, string][] = [[range.lo, `${hz(range.lo)}Hz`], [100, "100"], [1000, "1k"]];
-  if (range.hi > 10000) ticks.push([10000, "10k"]);
-  ticks.push([range.hi, `${hz(range.hi)}Hz`]);
-  return ticks;
+  // labels need more room than lines: skip a decade label within ~1 octave of an edge label
+  const mid = gridFreqs(range).filter((f) => f > range.lo * 2.2 && f < range.hi / 2.2);
+  return [[range.lo, fmtHz(range.lo)], ...mid.map((f): [number, string] => [f, f >= 1000 ? `${f / 1000}k` : String(f)]), [range.hi, fmtHz(range.hi)]];
 }
 
 function axisHtml(range: Range) {
@@ -40,7 +43,7 @@ function overlay(ref: number[], model: number[], range: Range, mode: "level" | "
   const W = 400, H = 54, YR = mode === "level" ? 12 : 3;
   const y = (v: number) => (H / 2 - (Math.max(-YR, Math.min(YR, v)) / YR) * (H / 2 - 2)).toFixed(1);
   const path = (a: number[]) => a.map((v, k) => `${k ? "L" : "M"}${((k / (a.length - 1)) * W).toFixed(1)} ${y(v)}`).join(" ");
-  const grid = [100, 1000].map((f) => { const x = (xOf(f, range) * W).toFixed(1); return `<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="var(--rule)"/>`; }).join("")
+  const grid = gridFreqs(range).map((f) => { const x = (xOf(f, range) * W).toFixed(1); return `<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="var(--rule)"/>`; }).join("")
     + `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--soft)"/>`;
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}`
     + `<path d="${path(ref)}" fill="none" stroke="var(--ref)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`
@@ -59,9 +62,14 @@ function bar(value: number, max: number, label: string) {
   return `<div class="dev"><span class="track"><i style="width:${Math.max(0, Math.min(100, (value / max) * 100)).toFixed(1)}%"></i></span><b>${label}</b></div>`;
 }
 
-export function viewNote(view: View, settings: { weightDb: number }) {
-  const wDb = Math.round(settings.weightDb * 100);
-  return t(`results.note.${view}`, { wDb, wShape: 100 - wDb });
+export const viewNote = (view: View) => t(`results.note.${view}`);
+
+/** Scores are absolute (0..100) and shown as integers with a grade word, never as a percentage. */
+export const scoreText = (score: number) => String(Math.round(score));
+
+function scoreCell(score: number) {
+  const g = grade(score);
+  return `<td>${bar(score, 100, scoreText(score))}<small class="grade g-${g}">${esc(t(`grade.${g}`))}</small></td>`;
 }
 
 /** "2위" / "#2" */
@@ -86,7 +94,7 @@ export function renderDb(res: DbResult, view: View, range: Range, topN: number, 
     + `<div class="meta"><a href="${esc(db.base)}" target="_blank" rel="noopener">${esc(dbUrlLabel(db))}</a>${tip}${pngBtn}</div></div>`;
   if (res.error || !res.rankings) return `<section class="dbsec">${head}<p class="err">${esc(res.error ? t(`errors.${res.error}`) : t("table.noResult"))}</p></section>`;
 
-  const rows = res.rankings[view].slice(0, topN);
+  const rows = res.rankings[view === "shape" ? "shape" : "error"].slice(0, topN);
   const ref = res.curves!.get(refFile)!;
   const link = (r: RankedRow) => `<td class="go"><a href="${esc(shareUrl(db, [refFile, r.pick.file]))}" target="_blank" rel="noopener" title="${esc(t("table.overlayTitle", { label: targetLabel }))}">${esc(t("table.overlay"))}${ic("external")}</a></td>`;
   const rk = (i: number) => `<td class="rk"><span>${i + 1}</span></td>`;
@@ -95,27 +103,29 @@ export function renderDb(res: DbResult, view: View, range: Range, topN: number, 
   const lead = `${h("table.rank")}</th>${h("table.model")}</th>`;
   const tail = `${h("table.squiglink")}</th>`;
 
-  if (view === "combined") {
+  if (view === "error") {
     const refLv = levelCurve(ref, range);
-    cols = '<col style="width:52px"><col style="width:26%"><col style="width:180px"><col style="width:120px"><col style="width:120px"><col><col style="width:104px">';
-    th = `${lead}${h("table.score")}</th>${h("table.dbDiffRank", "n")}</th>${h("table.rRank", "n")}</th>${h("table.curve")}${axisHtml(range)}</th>${tail}`;
-    body = rows.map((r, i) => `<tr${i ? "" : ' class="top"'}>${rk(i)}${modelCell(r)}<td>${bar(r.score!, 100, r.score!.toFixed(1))}</td>`
-      + `<td class="num">${fmt(r.pick.total)}<span class="rkn">${esc(nth(r.dbRank))}</span></td><td class="num">${r.pick.r.toFixed(3)}<span class="rkn">${esc(nth(r.rRank))}</span></td>`
+    cols = '<col style="width:52px"><col style="width:24%"><col style="width:190px"><col style="width:120px"><col style="width:112px"><col><col style="width:104px">';
+    th = `${lead}${h("table.errorScore")}</th>${h("table.errorDb", "n")}</th>${h("table.shapeScoreRank", "n")}</th>${h("table.curve")}${axisHtml(range)}</th>${tail}`;
+    body = rows.map((r, i) => `<tr${i ? "" : ' class="top"'}>${rk(i)}${modelCell(r)}${scoreCell(r.errorScore)}`
+      + `<td class="num">${fmt(r.pick.total)}<span class="sub">${esc(t("table.p90Value", { v: fmt(r.pick.p90) }))}</span></td>`
+      + `<td class="num">${scoreText(r.shapeScore)}<span class="rkn">${esc(nth(r.shapeRank))}</span></td>`
       + `<td class="sp">${overlay(refLv, levelCurve(r.pick.curve, range), range, "level")}</td>${link(r)}</tr>`).join("");
-  } else if (view === "db") {
+  } else if (view === "shape") {
+    const refSh = shapeCurve(ref, range);
+    cols = '<col style="width:52px"><col style="width:24%"><col style="width:190px"><col style="width:76px"><col style="width:112px"><col><col style="width:104px">';
+    th = `${lead}${h("table.shapeScore")}</th>${h("table.r", "n")}</th>${h("table.errorScoreRank", "n")}</th>${h("table.shapeCurve")}${axisHtml(range)}</th>${tail}`;
+    body = rows.map((r, i) => `<tr${i ? "" : ' class="top"'}>${rk(i)}${modelCell(r)}${scoreCell(r.shapeScore)}`
+      + `<td class="num">${r.pick.r.toFixed(3)}</td>`
+      + `<td class="num">${scoreText(r.errorScore)}<span class="rkn">${esc(nth(r.errorRank))}</span></td>`
+      + `<td class="sp">${overlay(refSh, shapeCurve(r.pick.curve, range), range, "shape")}</td>${link(r)}</tr>`).join("");
+  } else {
     const E = octaveEdges(range);
     const max = Math.ceil(Math.max(...rows.map((r) => r.pick.total), 1) * 2) / 2;
     cols = '<col style="width:52px"><col style="width:22%"><col style="width:170px">' + E.slice(1).map(() => "<col>").join("") + '<col style="width:104px">';
     th = `${lead}${h("table.total")}</th>` + E.slice(0, -1).map((lo, k) => `<th class="c">${hz(lo)}~${hz(E[k + 1])}<small>Hz</small></th>`).join("") + tail;
     body = rows.map((r, i) => `<tr${i ? "" : ' class="top"'}>${rk(i)}${modelCell(r)}<td>${bar(r.pick.total, max, fmt(r.pick.total))}</td>`
       + r.pick.octaves.map((v) => `<td class="o" style="${cellStyle(v)}">${sgn(v)}</td>`).join("") + `${link(r)}</tr>`).join("");
-  } else {
-    const refSh = shapeCurve(ref, range);
-    cols = '<col style="width:52px"><col style="width:26%"><col style="width:160px"><col><col style="width:84px"><col style="width:76px"><col style="width:104px">';
-    th = `${lead}${h("table.r")}</th>${h("table.shapeCurve")}${axisHtml(range)}</th>${h("table.dbDiff", "n")}</th>${h("table.dbRank", "n")}</th>${tail}`;
-    body = rows.map((r, i) => `<tr${i ? "" : ' class="top"'}>${rk(i)}${modelCell(r)}<td>${bar(Math.max(0, r.pick.r), 1, r.pick.r.toFixed(3))}</td>`
-      + `<td class="sp">${overlay(refSh, shapeCurve(r.pick.curve, range), range, "shape")}</td>`
-      + `<td class="num">${fmt(r.pick.total)}</td><td class="num">${esc(nth(r.dbRank))}</td>${link(r)}</tr>`).join("");
   }
   return `<section class="dbsec">${head}<div class="scroll"><table class="res"><colgroup>${cols}</colgroup><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div></section>`;
 }

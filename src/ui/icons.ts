@@ -19,6 +19,7 @@ const P = {
   trash: `<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>`,
   layers: `<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5"/>`,
   bars: `<path d="M3 3v18h18M8 17v-5M13 17V8M18 17v-9"/>`,
+  target: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>`,
   wave: `<path d="M2 14c3 0 4-7 7-7s4 10 7 10 4-5 6-5"/>`,
   external: `<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`,
 } as const;

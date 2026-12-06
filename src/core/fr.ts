@@ -89,29 +89,72 @@ export function pearson(x: ArrayLike<number>, y: ArrayLike<number>): number {
   return sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
 }
 
+/**
+ * Frequency weight. The ends of the range count half: below 30 Hz the seal and above 8 kHz the
+ * coupler and insertion depth move a measurement more than the headphone itself does.
+ */
+export const weightAt = (f: number) => (f < 30 || f > 8000 ? 0.5 : 1);
+
 export interface Comparison {
-  /** RMS of (model - ref) after removing the mean offset over the range, dB. */
+  /** Weighted RMS of (model - ref) after matching the weighted mean level over the range, dB. */
   total: number;
-  /** Per-octave mean signed difference (model - ref) using the same global offset, dB. */
+  /** 90th percentile of |model - ref| (weighted) under the same level match, dB: the large local gaps. */
+  p90: number;
+  /** Error used for the error score: 0.7 × total + 0.3 × p90, dB. */
+  error: number;
+  /** Per-octave mean signed difference (model - ref) using the same level match, dB. */
   octaves: number[];
-  /** Pearson correlation of the two curves over the range. */
+  /** Weighted Pearson correlation of the two curves over the range (shape only: ignores level and scale). */
   r: number;
 }
 
 export function compare(ref: Curve, c: Curve, range: Range): Comparison {
   const idx = rangeIndices(range);
-  const off = mean(idx.map((i) => c[i] - ref[i]));
-  const d = (i: number) => c[i] - ref[i] - off;
-  const total = Math.sqrt(mean(idx.map((i) => d(i) ** 2)));
+  const w = idx.map((i) => weightAt(GRID[i]));
+  const sw = w.reduce((a, b) => a + b, 0);
+  const wmean = (v: number[]) => v.reduce((s, x, k) => s + w[k] * x, 0) / sw;
+
+  const off = wmean(idx.map((i) => c[i] - ref[i]));
+  const d = idx.map((i) => c[i] - ref[i] - off);
+  const total = Math.sqrt(wmean(d.map((x) => x * x)));
+  const byGap = d.map((x, k) => [Math.abs(x), w[k]]).sort((a, b) => a[0] - b[0]);
+  let acc = 0, p90 = byGap[byGap.length - 1]?.[0] ?? 0;
+  for (const [x, wk] of byGap) { acc += wk; if (acc >= 0.9 * sw) { p90 = x; break; } }
+
   const edges = octaveEdges(range);
   const octaves = edges.slice(0, -1).map((lo, k) => {
     const last = k === edges.length - 2;
-    const band = idx.filter((i) => GRID[i] >= lo && (last ? true : GRID[i] < edges[k + 1]));
-    return band.length ? mean(band.map(d)) : 0;
+    const band = d.filter((_, j) => GRID[idx[j]] >= lo && (last ? true : GRID[idx[j]] < edges[k + 1]));
+    return band.length ? mean(band) : 0;
   });
-  const r = pearson(idx.map((i) => ref[i]), idx.map((i) => c[i]));
-  return { total, octaves, r };
+
+  const mr = wmean(idx.map((i) => ref[i])), mc = wmean(idx.map((i) => c[i]));
+  let sxy = 0, sxx = 0, syy = 0;
+  idx.forEach((i, k) => { const a = ref[i] - mr, b = c[i] - mc; sxy += w[k] * a * b; sxx += w[k] * a * a; syy += w[k] * b * b; });
+  const r = sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
+  return { total, p90, error: 0.7 * total + 0.3 * p90, octaves, r };
 }
+
+// ---------------------------------------------------------------- absolute scores (0-100)
+// Both scores are absolute: 100 only when the curves match, independent of the other models in the DB.
+
+/** Error (dB) that scores 50. */
+export const ERROR_HALF_DB = 3;
+/** Error score: 100 / (1 + (error / 3 dB)²). 1 dB → 90, 2 dB → 69, 3 dB → 50, 5 dB → 26. */
+export const errorScore = (error: number) => 100 / (1 + (error / ERROR_HALF_DB) ** 2);
+/**
+ * Shape score from r. The RMS gap between the two z-normalized curves is √(2(1−r)); scoring it like
+ * the error with a 1σ half point gives 100 / (3 − 2r): r 1 → 100, 0.95 → 91, 0.8 → 71, 0.5 → 50, 0 → 33.
+ */
+export const shapeScore = (r: number) => 100 / (3 - 2 * Math.min(1, r));
+
+export type Grade = "same" | "close" | "similar" | "different";
+/** Wording band for a score (same thresholds for both scores). */
+/** Graded on the rounded score, so the word always matches the integer shown next to it. */
+export const grade = (score: number): Grade => {
+  const s = Math.round(score);
+  return s >= 85 ? "same" : s >= 70 ? "close" : s >= 50 ? "similar" : "different";
+};
 
 /** Curve over the range, level-matched (mean removed), sampled every `step` grid points. */
 export function levelCurve(c: Curve, range: Range, step = 4): number[] {
@@ -137,27 +180,26 @@ export interface Candidate { name: string; variants: Variant[] }
 export interface Scored extends Comparison { file: string; curve: Curve }
 export interface RankedRow {
   name: string;
-  pick: Scored;          // variant shown for this view
-  dbRank: number;        // rank of pick.total among other models' best totals
-  rRank: number;         // rank of pick.r among other models' best r
-  score?: number;        // combined score, 0-100
-  pd?: number; pr?: number;
+  pick: Scored;          // variant shown for this view (best variant for the view's metric)
+  errorScore: number;    // of pick
+  shapeScore: number;    // of pick
+  errorRank: number;     // rank of pick.error among the other models' best errors
+  shapeRank: number;     // rank of pick.r among the other models' best r
 }
-export interface Rankings { compared: number; combined: RankedRow[]; db: RankedRow[]; shape: RankedRow[] }
+export interface Rankings { compared: number; error: RankedRow[]; shape: RankedRow[] }
 
 /**
- * Rank candidates against a reference curve.
- * - db: lowest RMS difference (each model at its best variant)
- * - shape: highest correlation r
- * - combined: weighted mean of the two percentile ranks within this DB (weightDb in 0..1)
+ * Rank candidates against a reference curve, each model at its best variant per metric.
+ * - error: lowest error (level-matched dB difference), i.e. highest error score
+ * - shape: highest correlation r, i.e. highest shape score
  */
-export function rank(ref: Curve, cands: Candidate[], range: Range, weightDb = 0.5): Rankings {
-  return finalizeRanking(cands.map((c) => scoreCandidate(ref, c, range)), weightDb);
+export function rank(ref: Curve, cands: Candidate[], range: Range): Rankings {
+  return finalizeRanking(cands.map((c) => scoreCandidate(ref, c, range)));
 }
 
 /** Same as rank(), but compares candidates in chunks and reports progress, yielding to the UI between chunks. */
 export async function rankAsync(
-  ref: Curve, cands: Candidate[], range: Range, weightDb: number,
+  ref: Curve, cands: Candidate[], range: Range,
   onProgress: (done: number, total: number) => void, chunk = 8,
 ): Promise<Rankings> {
   const scored: ScoredModel[] = [];
@@ -166,7 +208,7 @@ export async function rankAsync(
     onProgress(Math.min(i + chunk, cands.length), cands.length);
     await new Promise((r) => setTimeout(r, 0));
   }
-  return finalizeRanking(scored, weightDb);
+  return finalizeRanking(scored);
 }
 
 interface ScoredModel { name: string; scored: Scored[] }
@@ -175,34 +217,22 @@ export function scoreCandidate(ref: Curve, c: Candidate, range: Range): ScoredMo
   return { name: c.name, scored: c.variants.map((v) => ({ file: v.file, curve: v.curve, ...compare(ref, v.curve, range) })) };
 }
 
-export function finalizeRanking(scoredModels: ScoredModel[], weightDb = 0.5): Rankings {
-  const models = scoredModels.filter((m) => m.scored.length);
-  const best = models.map((m) => ({
+export function finalizeRanking(scoredModels: ScoredModel[]): Rankings {
+  const best = scoredModels.filter((m) => m.scored.length).map((m) => ({
     name: m.name,
-    scored: m.scored,
-    byDb: m.scored.reduce((a, b) => (b.total < a.total ? b : a)),
+    byError: m.scored.reduce((a, b) => (b.error < a.error ? b : a)),
     byR: m.scored.reduce((a, b) => (b.r > a.r ? b : a)),
   }));
-  const N = best.length;
-  const denom = Math.max(1, N - 1);
-  const pctDb = (v: number, self: unknown) => (100 * best.filter((o) => o !== self && o.byDb.total > v).length) / denom;
-  const pctR = (v: number, self: unknown) => (100 * best.filter((o) => o !== self && o.byR.r < v).length) / denom;
-  const rankDb = (v: number, self: unknown) => 1 + best.filter((o) => o !== self && o.byDb.total < v).length;
+  const rankError = (v: number, self: unknown) => 1 + best.filter((o) => o !== self && o.byError.error < v).length;
   const rankR = (v: number, self: unknown) => 1 + best.filter((o) => o !== self && o.byR.r > v).length;
-
-  const row = (b: (typeof best)[number], pick: Scored): RankedRow => ({ name: b.name, pick, dbRank: rankDb(pick.total, b), rRank: rankR(pick.r, b) });
-
-  const db = [...best].sort((a, b) => a.byDb.total - b.byDb.total).map((b) => row(b, b.byDb));
-  const shape = [...best].sort((a, b) => b.byR.r - a.byR.r).map((b) => row(b, b.byR));
-  const combined = best
-    .map((b) => {
-      const opts = b.scored.map((s) => {
-        const pd = pctDb(s.total, b), pr = pctR(s.r, b);
-        return { s, pd, pr, score: weightDb * pd + (1 - weightDb) * pr };
-      });
-      const top = opts.reduce((a, c) => (c.score > a.score ? c : a));
-      return { ...row(b, top.s), score: top.score, pd: top.pd, pr: top.pr };
-    })
-    .sort((a, b) => b.score! - a.score! || a.pick.total - b.pick.total);
-  return { compared: N, combined, db, shape };
+  const row = (b: (typeof best)[number], pick: Scored): RankedRow => ({
+    name: b.name, pick,
+    errorScore: errorScore(pick.error), shapeScore: shapeScore(pick.r),
+    errorRank: rankError(pick.error, b), shapeRank: rankR(pick.r, b),
+  });
+  return {
+    compared: best.length,
+    error: [...best].sort((a, b) => a.byError.error - b.byError.error).map((b) => row(b, b.byError)),
+    shape: [...best].sort((a, b) => b.byR.r - a.byR.r).map((b) => row(b, b.byR)),
+  };
 }
