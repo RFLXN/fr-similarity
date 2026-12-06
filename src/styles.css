@@ -23,7 +23,6 @@ button,input,select{font:inherit;color:inherit}
 button:has(>.ic),.back{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 
 /* app bar: brand + preferences only */
-.appbar{border-top:6px solid var(--ink)}
 
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;padding:10px max(4vw,16px)}
 .brand{font-weight:800;font-size:18px;line-height:1.2;color:var(--ink);text-decoration:none;letter-spacing:-.01em}
